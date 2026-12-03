@@ -117,9 +117,11 @@ func TestOrchestratorInstructionsFixOnlyTheSeedText(t *testing.T) {
 	seed := strings.Replace(fixed, newSay, oldSay, 1)
 
 	// Take the migration back as an upgrade from the old release would find the database.
+	// That release had none of the later migrations either, so they are undone too.
 	rewind := func(text string) {
 		for _, query := range []string{
-			`DELETE FROM goose_db_version WHERE version_id = 15`,
+			`DELETE FROM goose_db_version WHERE version_id >= 15`,
+			`ALTER TABLE api_tokens DROP COLUMN scope`, // 00016
 			`DELETE FROM changes WHERE entity = 'bots' AND entity_id = '` + id + `' AND seq > (SELECT min(seq) FROM changes WHERE entity = 'bots' AND entity_id = '` + id + `')`,
 		} {
 			if _, err := conn.ExecContext(ctx, query); err != nil {

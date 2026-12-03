@@ -25,6 +25,16 @@ make gen    # sqlc Go 쿼리와 OpenAPI 웹 타입 생성
 
 빌드 결과는 `bin/my-ticket`(API + 내장 웹), `bin/mt`(CLI 뼈대)다. 서버의 기본 포트는 8080이며 `MT_ADDR`로 수신 주소를, `PORT`로 기본 주소의 포트만 바꿀 수 있다. `make dev`는 두 서버를 로컬에서만 열며 `MT_ADDR` 대신 `PORT`를 쓴다. 서버는 시작할 때 `MT_DATA_DIR`(기본 `./data`)에 `my-ticket.db`를 만들고 마이그레이션을 적용한다. 환경 변수 목록은 [`.env.example`](.env.example)에 있다. `.env`는 자동으로 읽지 않는다.
 
+## MCP
+
+다른 AI 도구에서 my-ticket을 MCP 서버로 연결한다(SPEC §18). 엔드포인트는 `/mcp`(읽기와 쓰기)와 `/mcp/readonly`(읽기만)다. OAuth를 지원하는 클라이언트는 주소만 넣으면 동의 화면에서 비밀번호로 로그인한다. 아니면 설정에서 만든 API 토큰을 `Authorization: Bearer` 헤더로 넘긴다.
+
+```sh
+claude mcp add --transport http my-ticket https://<tailnet 이름>/mcp   # Claude Code. 뒤이어 /mcp에서 로그인
+```
+
+claude.ai 커넥터처럼 클라우드에서 호출하는 서비스는 tailnet 안 주소에 닿지 못한다. 밖에 여는 일은 SPEC §18.4를 먼저 읽고 정한다.
+
 ## Mac 앱
 
 메뉴 막대에 상주하는 GPUI 앱이다(`mac/`, SPEC §12). 확인함, 이슈 목록과 상세, 빠른 등록을 보여 주고, 확인할 것 수를 메뉴 막대에 띄우며, `mt runner start`를 자식 프로세스로 띄운다. Rust와 Xcode Command Line Tools가 필요하다.

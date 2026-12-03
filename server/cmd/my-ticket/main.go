@@ -24,6 +24,7 @@ import (
 	"my-ticket/server/internal/auth"
 	"my-ticket/server/internal/backup"
 	"my-ticket/server/internal/db"
+	"my-ticket/server/internal/mcpserver"
 	"my-ticket/server/internal/mutate"
 	"my-ticket/server/internal/push"
 	"my-ticket/server/internal/runner/hub"
@@ -153,6 +154,17 @@ func newRouter(conn *sql.DB, store *mtsync.Store, authenticator *auth.Auth, file
 		router.HandleFunc("/api/tokens", authenticator.Tokens)
 		router.HandleFunc("/api/tokens/*", authenticator.Tokens)
 		hash = authenticator.Hash
+		oauth := authenticator.OAuth(os.Getenv("MT_PUBLIC_URL"))
+		router.HandleFunc("/.well-known/oauth-authorization-server", oauth.Metadata)
+		router.HandleFunc("/.well-known/oauth-protected-resource", oauth.ResourceMetadata)
+		router.HandleFunc("/.well-known/oauth-protected-resource/*", oauth.ResourceMetadata)
+		router.HandleFunc("/oauth/register", oauth.Register)
+		router.HandleFunc("/oauth/authorize", oauth.Authorize)
+		router.HandleFunc("/oauth/token", oauth.Token)
+		// MCP tools call /api on this same router with the caller's token.
+		mcp := mcpserver.New(router, authenticator.TokenActor, oauth.ResourceMetadataURL, "1")
+		router.Handle("/mcp", mcp.Full)
+		router.Handle("/mcp/readonly", mcp.ReadOnly)
 	}
 	if store == nil {
 		store = mtsync.New(conn)

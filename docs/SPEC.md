@@ -747,6 +747,7 @@ Mac 앱이 나오기 전에는 Safari의 "Dock에 추가"와 launchd로 띄운 `
 - 웹 세션은 마지막으로 쓴 때부터 30일 동안 유지된다. 쓰는 동안에는 하루에 한 번 기간이 이어진다. 로그인 시도 제한은 서버 전체에서 1분에 실패 5회이고, 성공한 로그인은 세지 않는다.
 - CLI, 러너, Mac 앱은 API 토큰을 쓴다. 서버에는 해시만 둔다. 설정에서 만들고 지운다. 토큰을 지우거나 실행이 끝나 실행 토큰이 폐기되면 그 토큰으로 열어 둔 동기화 연결도 10초 안에 끊긴다(로그아웃한 세션의 연결은 바로 끊긴다).
 - 접속은 내부망과 Tailscale 안에서만. 밖으로 열지 않는다.
+- MCP 클라이언트는 OAuth로 로그인해 MCP 툴에서만 쓰는 사람 계정의 API 토큰을 받는다(§18.3). 이 토큰도 설정의 API 토큰 목록에 보이고 거기서 지운다. 실행 토큰은 MCP에서 쓸 수 없다.
 - 러너는 내 Mac에서 에이전트를 넓은 권한으로 돌린다. 그래서 이슈를 만들 수 있는 길은 로그인한 나와 토큰을 가진 봇뿐이어야 한다. 밖에서 이슈를 만드는 연동(§16)을 붙일 때 이 점을 다시 검토한다.
 - 봇(API 토큰과 실행 토큰)은 프로젝트(완료 단계, 테스트·배포 명령, 저장소 경로와 ADE 신뢰 등록, GitHub 설정)와 `settings`를 바꾸지 못하고, 이슈의 확인자(`reviewer_id`)를 정하거나 상위 이슈(`parent_id`)를 바꾸지 못한다. 러너가 셸로 돌릴 명령과 기준 브랜치에 들어갈 것을 정하는 일이기 때문이다. 봇이 만든 하위 이슈의 확인자는 서버가 그 봇으로 정한다(§6.2).
 - 비밀값은 환경 변수로만 읽는다. 코드, 테스트, 문서에 쓰지 않는다.
@@ -757,7 +758,7 @@ Mac 앱이 나오기 전에는 Safari의 "Dock에 추가"와 launchd로 띄운 `
 - 이미지 하나, `/data` 볼륨 하나(SQLite, 첨부 파일, 백업).
 - 홈 서버에서 rootless podman과 systemd 사용자 유닛으로 돌린다. Tailscale HTTPS로 연다(PWA와 웹 푸시에 HTTPS가 필요하다).
 - 매일 한 번 `VACUUM INTO`로 `/data/backups`에 백업하고 7개를 남긴다.
-- 환경 변수: `MT_PASSWORD_HASH`, `MT_SESSION_KEY`, `MT_VAPID_PUBLIC`, `MT_VAPID_PRIVATE`, `MT_DATA_DIR`, `MT_ADDR`.
+- 환경 변수: `MT_PASSWORD_HASH`, `MT_SESSION_KEY`, `MT_VAPID_PUBLIC`, `MT_VAPID_PRIVATE`, `MT_DATA_DIR`, `MT_ADDR`, `MT_PUBLIC_URL`(선택, §18.3).
 
 ## 15. 마일스톤
 
@@ -793,3 +794,64 @@ Mac 앱이 나오기 전에는 Safari의 "Dock에 추가"와 launchd로 띄운 `
 - 러너와 서버의 연결이 끊겨도 돌던 에이전트는 계속 돈다.
 - `make lint`와 `make test`가 통과해야 티켓을 끝낼 수 있다.
 - Go: gofmt, 에러는 감싸서 반환, context 전파. TS: strict, any 금지.
+
+## 18. MCP
+
+다른 AI 도구(Claude Code, claude.ai 등)가 my-ticket을 MCP 서버로 연결해 이슈를 보고, 만들고, 확인함을 처리한다. Streamable HTTP 엔드포인트 하나에 OAuth 2.1과 동적 클라이언트 등록으로 로그인하고, 읽기 전용 엔드포인트를 따로 둔다.
+
+### 18.1 엔드포인트
+
+| 경로 | 내용 |
+|---|---|
+| `/mcp` | 읽기와 쓰기 툴 |
+| `/mcp/readonly` | 읽기 툴만. 툴을 덜 보일 뿐 토큰은 같다(같은 토큰으로 `/mcp`도 쓴다) |
+
+- Streamable HTTP, 상태 없는(stateless) 모드, JSON 응답. 서버를 다시 띄워도 클라이언트 연결이 깨지지 않는다.
+- 툴은 DB를 직접 건드리지 않는다. 같은 프로세스 안에서 호출자의 토큰으로 REST API(`/api/v1`, `/api/sync/bootstrap`)를 부른다. 그래서 검증, 행동 주체, 확인자 규칙이 웹, REST, `mt`와 같다(§7.3).
+- 패키지는 `server/internal/mcpserver`, SDK는 `github.com/modelcontextprotocol/go-sdk`.
+
+### 18.2 툴
+
+이슈는 키(`LIB-22`), 프로젝트는 키, 담당자는 이름으로 가리킨다. 만들기와 고치기는 `save_issue` 하나다.
+
+| 툴 | 읽기 전용 | 하는 일 |
+|---|---|---|
+| `list_issues` | 예 | 목록. 프로젝트, 상태, 담당자, 상위 이슈로 거른다 |
+| `get_issue` | 예 | 이슈, 댓글, 하위 이슈, 관계 |
+| `list_projects` | 예 | 프로젝트와 키 |
+| `list_bots` | 예 | 할당할 수 있는 봇 |
+| `list_inbox` | 예 | 확인함의 열린 항목(리뷰 요청, 질문, 실패) |
+| `save_issue` | | `key`가 없으면 만들고(프로젝트, 제목 필수), 있으면 바뀐 칸만 고친다. 담당자와 상위 이슈는 빈 문자열로 비운다 |
+| `create_comment` | | 댓글 |
+| `approve_issue` | | 승인. 봇의 브랜치가 머지된다 |
+| `request_rework` | | 수정 요청 |
+| `answer_question` | | 봇의 질문에 답 |
+
+- 봇을 할당하고 '할 일'로 두면 실행이 시작된다(§8.2). 서버 안내문(instructions)과 툴 설명에 "요청받았을 때만"이라고 적는다.
+- 오류는 툴 결과의 오류(`isError`)로 돌려주고, REST의 상태 코드와 사유를 그대로 싣는다.
+
+### 18.3 인증
+
+- **Bearer 토큰**: 설정에서 만든 API 토큰을 `Authorization: Bearer`로 넘긴다. 실행 토큰은 거절한다(실행의 워크트리에서만 쓰는 토큰이다, §8.7).
+- **OAuth 2.1**: 토큰 없이 부르면 401과 `WWW-Authenticate: Bearer resource_metadata="…"`로 답한다. 클라이언트는 다음을 차례로 쓴다.
+  - `/.well-known/oauth-protected-resource[/mcp[/readonly]]` (RFC 9728)
+  - `/.well-known/oauth-authorization-server` (RFC 8414)
+  - `/oauth/register` 동적 클라이언트 등록(RFC 7591). 공개 클라이언트(`token_endpoint_auth_method: none`)만 받는다. 리다이렉트 주소는 https, 또는 루프백의 http만 된다.
+  - `/oauth/authorize` 동의 화면. 비밀번호를 넣고 "허용"을 누른다. 로그인 시도 제한은 웹 로그인과 같이 센다(§13).
+  - `/oauth/token` PKCE(S256) 필수. 사람 계정의 API 토큰을 `scope = 'mcp'`로 만들어 돌려준다. 토큰은 만료되지 않고, 갱신 토큰은 없다. 설정에서 지우면 끊긴다.
+- **MCP 토큰의 범위**: `scope = 'mcp'`인 토큰은 MCP 툴이 프로세스 안에서 부르는 호출에서만 통한다. `/api`를 직접 부르면 401이다. 연결한 서비스가 툴 밖의 일(프로젝트의 테스트·배포 명령, 설정, 토큰, 러너)을 하지 못하게 하려는 것이다. 러너는 프로젝트의 명령을 셸로 돌리기 때문이다(§13).
+- 클라이언트는 저장하지 않는다. 클라이언트 ID에 리다이렉트 주소와 MAC(`MT_SESSION_KEY`)이 들어 있어 등록이 DB를 늘리지 않는다. 인가 코드는 메모리에 1분 둔다.
+- 발급자와 리소스 주소는 요청의 Host와 `X-Forwarded-Proto`로 만든다. Tailscale Serve, Funnel, Caddy 뒤에서 그대로 맞다. 다르게 보일 때만 `MT_PUBLIC_URL`(예: `https://ticket.example.ts.net`)로 고정한다.
+- 서버는 프록시 뒤 루프백에서 요청을 받으므로 SDK의 localhost DNS 리바인딩 차단을 끈다. 모든 요청에 Bearer 토큰이 필요해서 브라우저가 대신 보내는 자격으로는 들어올 수 없다.
+- 동의 화면은 `Referrer-Policy: same-origin`이다. `no-referrer`면 브라우저가 폼의 Origin을 `null`로 보내 같은 출처 검사에 걸린다. `form-action`에는 등록된 리다이렉트 출처를 더한다. 브라우저가 폼 뒤의 리다이렉트에도 이 규칙을 적용하기 때문이다.
+
+### 18.4 연결
+
+| 클라이언트 | 주소 |
+|---|---|
+| 같은 기기·tailnet 안 (Claude Code 등) | `https://<tailnet 이름>/mcp` 또는 `http://127.0.0.1:<포트>/mcp` |
+| 클라우드에서 호출하는 서비스 (claude.ai 커넥터 등) | 인터넷에서 닿는 주소가 필요하다 |
+
+- 예: `claude mcp add --transport http my-ticket https://<tailnet 이름>/mcp` 뒤 `/mcp`에서 로그인한다.
+- claude.ai 커넥터는 Anthropic 서버가 호출하므로 tailnet 안의 주소로는 닿지 않는다. 쓰려면 Tailscale Funnel 등으로 밖에 열어야 한다. 그러면 로그인 화면과 API가 인터넷에 노출되므로 §13의 원칙에서 벗어난다. 기본 배포는 열지 않고, 열지는 쓰는 사람이 정한다. 열 때는 강한 비밀번호를 쓰고, 다 쓰면 닫는다.
+

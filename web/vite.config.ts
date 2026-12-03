@@ -35,7 +35,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
         // Fall back to the app shell for any route except the API (which also carries the sync socket).
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+        // Server pages outside the app: the OAuth consent page must reach the network.
+        navigateFallbackDenylist: [/^\/(?:api|oauth|mcp|\.well-known)(?:\/|$)/],
         // Cyrillic and Vietnamese ranges are never used by this Korean/English UI, so they stay out of the install download.
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,vietnamese}-*.woff2'],
         cleanupOutdatedCaches: true,

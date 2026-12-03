@@ -31,6 +31,7 @@ type ApiToken struct {
 	DeletedAt sql.NullString
 	ActorID   sql.NullString
 	RunID     sql.NullString
+	Scope     sql.NullString
 }
 
 type Attachment struct {

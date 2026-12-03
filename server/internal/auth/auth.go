@@ -247,7 +247,11 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		var session bool
 		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 			hash := a.hash(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-			_ = a.db.QueryRowContext(r.Context(), tokenQuery, hash).Scan(&id, &run)
+			var scope sql.NullString
+			_ = a.db.QueryRowContext(r.Context(), scopedTokenQuery, hash).Scan(&id, &run, &scope)
+			if scope.String == ScopeMCP && !mcpCall(r.Context()) {
+				id = ""
+			}
 			if id != "" && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 				ctx, cancel := context.WithCancel(r.Context())
 				defer cancel()
@@ -309,6 +313,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 }
 
 const tokenQuery = `SELECT t.actor_id, t.run_id FROM api_tokens t JOIN actors a ON a.id=t.actor_id WHERE t.hash=? AND t.deleted_at IS NULL AND a.deleted_at IS NULL`
+const scopedTokenQuery = `SELECT t.actor_id, t.run_id, t.scope FROM api_tokens t JOIN actors a ON a.id=t.actor_id WHERE t.hash=? AND t.deleted_at IS NULL AND a.deleted_at IS NULL`
 
 // watchToken ends a token's stream once the token is deleted, its run ended
 // or its actor removed. A database error is not a revocation.
